@@ -1,0 +1,19 @@
+# generated / raw data
+cache/
+data.js
+data.json
+realtime.js
+realtime.json
+
+# unlicensed photos and raw downloads
+assets/downloads/
+assets/*.jpg
+assets/SOURCES.txt
+
+# local/editor/browser noise
+*.log
+.edge-*/
+preview*.png
+test*.png
+
+!screenshot.png

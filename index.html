@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中国铁路 · 列车运行雷达</title>
+<style>
+  :root{--bg:#03060b;--panel:rgba(10,17,28,.80);--line:rgba(110,165,215,.16);--text:#e6f0ff;--muted:#88a0b8;--south:#5ee7ff;--north:#ffb347}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  #map{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:grab}
+  #cinemaOverlay{position:fixed;inset:0;display:none;pointer-events:none;z-index:8;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 34%,rgba(0,0,0,.62) 100%),linear-gradient(to bottom,rgba(0,0,0,0) 62%,rgba(0,0,0,.58) 100%)}
+  #cinemaText{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);max-width:86%;text-align:center;font:700 clamp(30px,3.4vw,48px) "Microsoft YaHei","Segoe UI",sans-serif;color:rgba(245,250,255,.97);text-shadow:0 2px 22px rgba(0,0,0,.95);opacity:0;transition:opacity .35s ease;letter-spacing:.5px}
+  body.cinema #cinemaOverlay{display:block}
+  .glass{background:var(--panel);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+  #brand{position:fixed;left:28px;top:24px;pointer-events:none;z-index:5}
+  #brand .kicker{font-size:10px;letter-spacing:3px;color:#5d7f9e;font-weight:700}
+  #brand h1{margin:6px 0 4px;font-size:24px;letter-spacing:1px;font-weight:700}
+  #brand .sub{font-size:12px;color:var(--muted)}
+  #legend{position:fixed;right:28px;top:24px;text-align:right;z-index:5;font-size:12px;color:var(--muted);pointer-events:none}
+  #legend .row{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:4px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .dot.fuxing{background:#ffd166;box-shadow:0 0 10px #ffd166}
+  .dot.hexie{background:#73d2ff;box-shadow:0 0 10px #73d2ff}
+  .dot.green{background:#7ee787;box-shadow:0 0 10px #7ee787}
+  #clock{font-size:26px;font-weight:700;color:#e9f6ff;letter-spacing:1px;margin-top:8px;font-variant-numeric:tabular-nums}
+  #fleet{position:fixed;left:24px;top:128px;width:228px;max-height:calc(100vh - 250px);overflow:auto;padding:12px;z-index:4}
+  .fleet-head{font-size:11px;letter-spacing:2px;color:#6f8aa5;font-weight:700;margin:2px 4px 10px}
+  .fleet-head span{color:var(--south)}
+  .fleet-item{width:100%;display:grid;grid-template-columns:52px 1fr auto;gap:6px;align-items:center;background:transparent;border:0;border-radius:9px;color:var(--text);padding:6px 8px;margin:1px 0;cursor:pointer;text-align:left;font:inherit}
+  .fleet-item:hover{background:rgba(94,231,255,.07)}
+  .fleet-item.active{background:rgba(94,231,255,.13);box-shadow:inset 0 0 0 1px rgba(94,231,255,.35)}
+  .fleet-item b{font-size:12px;color:#cfefff;font-variant-numeric:tabular-nums}
+  .fleet-item span{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fleet-item em{font-size:10px;color:#7f98b3;font-style:normal;font-variant-numeric:tabular-nums}
+  .fdot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  #panel{position:fixed;right:24px;top:128px;width:310px;padding:18px;z-index:6;display:none}
+  #panel.show{display:block}
+  #closePanel{position:absolute;right:10px;top:8px;background:transparent;border:0;color:#7f98b3;font-size:20px;cursor:pointer;line-height:1;padding:4px 8px;border-radius:8px}
+  #closePanel:hover{background:rgba(255,255,255,.06);color:#fff}
+  .p-head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+  .p-photo{position:relative;width:104px;height:64px;flex:0 0 104px;border-radius:10px;overflow:hidden;border:1px solid rgba(120,170,220,.22);background:#08111d}
+  .p-photo img{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(.92) brightness(.92)}
+  .p-photo canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .p-head-main{min-width:0}
+  .p-head .p-code{font-size:26px}
+  .p-head .p-route{margin:0}
+  .p-code{font-size:28px;font-weight:800;letter-spacing:1px;color:#eaf8ff}
+  .p-route{color:var(--muted);font-size:12.5px;margin:2px 0 14px}
+  .p-status{font-size:13px;font-weight:700;color:var(--south);margin-bottom:12px}
+  .p-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid rgba(120,170,220,.10);font-size:12.5px}
+  .p-row span{color:var(--muted)}
+  .p-row b{font-weight:600;color:#dcecff;text-align:right}
+  #controls{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:10px;padding:10px 12px;flex-wrap:wrap;max-width:calc(100vw - 32px)}
+  #controls button{background:rgba(255,255,255,.04);border:1px solid rgba(120,170,220,.18);color:#cfe4f8;border-radius:9px;padding:7px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+  #controls button:hover{background:rgba(94,231,255,.08);border-color:rgba(94,231,255,.35)}
+  #controls button.active{background:rgba(94,231,255,.14);border-color:rgba(94,231,255,.5);color:#eafcff}
+  #controls .speeds{display:flex;gap:4px}
+  #timeSlider{width:min(30vw,380px);accent-color:#5ee7ff;cursor:pointer}
+  #timeLabel{font-variant-numeric:tabular-nums;font-size:12px;color:#9fb6cd;min-width:40px;text-align:center}
+  #search{width:100px;background:rgba(255,255,255,.04);border:1px solid rgba(120,170,220,.18);color:var(--text);border-radius:9px;padding:7px 9px;font:inherit;font-size:12px;outline:none}
+  #search:focus{border-color:rgba(94,231,255,.5)}
+  #tooltip{position:fixed;pointer-events:none;z-index:9;display:none;padding:6px 9px;border-radius:8px;background:rgba(6,12,20,.92);border:1px solid rgba(120,170,220,.22);font-size:11.5px;color:#dcecff;white-space:nowrap}
+  #note{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);font-size:10px;color:#4f6479;z-index:3;white-space:nowrap}
+  body.clean #brand,body.clean #legend,body.clean #fleet,body.clean #panel,body.clean #controls,body.clean #note{display:none!important}
+  @media(max-width:900px){#fleet{display:none}#panel{width:250px;right:12px;top:110px}#brand{left:16px;top:14px}#brand h1{font-size:19px}#legend{right:16px;top:14px}#clock{font-size:20px}#controls{bottom:12px;gap:6px}#timeSlider{width:110px}#search{display:none}}
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="cinemaOverlay"><div id="cinemaText"></div></div>
+<div id="brand">
+  <div class="kicker">CHINA RAILWAY · LIVE RADAR</div>
+  <h1>中国铁路 · 列车运行雷达</h1>
+  <div class="sub"><span id="dateLabel"></span> · 全国 26 个枢纽 · <span id="trainCount">--</span> 趟长距离车次 · 按时刻表演算</div>
+</div>
+<div id="legend">
+  <div class="row"><span class="dot fuxing"></span>复兴号</div>
+  <div class="row"><span class="dot hexie"></span>和谐号</div>
+  <div class="row"><span class="dot green"></span>绿皮 / 普速</div>
+  <div id="clock">06:00</div>
+</div>
+<aside id="fleet" class="glass">
+  <div class="fleet-head">在线列车 <span id="fleetCount">0</span></div>
+  <div id="fleetList"></div>
+</aside>
+<aside id="panel" class="glass">
+  <button id="closePanel" title="关闭">×</button>
+  <div id="panelBody"></div>
+</aside>
+<div id="controls" class="glass">
+  <button id="playBtn">暂停</button>
+  <button id="nowBtn">现在</button>
+  <button id="followBtn">跟随</button>
+  <button id="zoomOut">−</button>
+  <button id="zoomIn">+</button>
+  <button id="fitBtn">全览</button>
+  <input id="timeSlider" type="range" min="0" max="4320" step="0.5" value="360">
+  <span id="timeLabel">06:00</span>
+  <div class="speeds">
+    <button data-speed="1">1×</button>
+    <button data-speed="4" class="active">4×</button>
+    <button data-speed="24">60秒/天</button>
+    <button data-speed="300">300×</button>
+  </div>
+  <input id="search" placeholder="车次 G1">
+  <button id="demoBtn">60 秒演示</button>
+  <button id="cinemaBtn">电影光绘</button>
+  <button id="hideBtn">隐藏 UI</button>
+</div>
+<div id="tooltip"></div>
+<footer id="note">底图：阿里云 DataV · 车次：12306 车站大屏 + 运行信息 · 位置为时刻表演算，非实际调度</footer>
+
+<script src="china.js"></script>
+<script src="data.js"></script>
+<script src="data.sample.js"></script>
+<script>
+(function(){
+  'use strict';
+  var DATA = window.TRAIN_DATA;
+  var GEO = window.CHINA_GEO;
+  if (!DATA || !DATA.trains || !DATA.trains.length) {
+    document.body.innerHTML = '<div style="color:#fff;padding:40px;font:16px sans-serif">data.js 没加载到。先运行 fetch_national.ps1。</div>';
+    return;
+  }
+
+  var canvas = document.getElementById('map');
+  var ctx = canvas.getContext('2d');
+  var netCanvas = document.createElement('canvas');
+  var netCtx = netCanvas.getContext('2d');
+  var netDirty = true;
+  var trailCanvas = document.createElement('canvas');
+  var trailCtx = trailCanvas.getContext('2d');
+  var trailDrawn = 0, trailValid = false;
+  var W = 0, H = 0, DPR = 1;
+  var bounds = null, base = null;
+  var camera = { mode: 'fit', lat: 0, lon: 0, zoom: 5, ready: false };
+  var simTime = (new Date()).getHours() * 60 + (new Date()).getMinutes();
+  var playing = true;
+  var speed = 4;
+  var selected = null, hover = null, frames = [];
+  var clean = false, cinema = false, cinemaStart = 0;
+  var drag = { down:false, moved:false, startX:0, startY:0, lat:0, lon:0, zoom:1 };
+  var suppressClick = false;
+
+  var playBtn = document.getElementById('playBtn');
+  var slider = document.getElementById('timeSlider');
+  var timeLabel = document.getElementById('timeLabel');
+  var clock = document.getElementById('clock');
+  var fleetList = document.getElementById('fleetList');
+  var fleetCount = document.getElementById('fleetCount');
+  var panel = document.getElementById('panel');
+  var panelBody = document.getElementById('panelBody');
+  var tooltip = document.getElementById('tooltip');
+  var search = document.getElementById('search');
+
+  document.getElementById('dateLabel').textContent = DATA.date || '';
+  var tc = document.getElementById('trainCount'); if (tc) tc.textContent = DATA.trains.length;
+  var stationByName = {};
+  DATA.stations.forEach(function(s){ stationByName[s.name] = s; });
+
+  var MAXT = 4320;
+  function fmt(m){
+    m = Math.max(0, Math.min(MAXT, m));
+    var d = Math.floor(m / 1440), mm = m % 1440;
+    var h = Math.floor(mm / 60), mi = Math.floor(mm % 60);
+    var hm = (h<10?'0':'')+h+':'+(mi<10?'0':'')+mi;
+    return d > 0 ? ('D+' + d + ' ' + hm) : hm;
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2){
+    var R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
+    var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+    return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+  }
+  function catmull(p0,p1,p2,p3,t){
+    var t2=t*t,t3=t2*t;
+    return {
+      lat:0.5*((2*p1.lat)+(-p0.lat+p2.lat)*t+(2*p0.lat-5*p1.lat+4*p2.lat-p3.lat)*t2+(-p0.lat+3*p1.lat-3*p2.lat+p3.lat)*t3),
+      lon:0.5*((2*p1.lon)+(-p0.lon+p2.lon)*t+(2*p0.lon-5*p1.lon+4*p2.lon-p3.lon)*t2+(-p0.lon+3*p1.lon-3*p2.lon+p3.lon)*t3)
+    };
+  }
+
+  function buildTrainRoute(tr){
+    var ctrl = tr.stops, steps = 8, points = [];
+    for (var i=0;i<ctrl.length-1;i++){
+      var p0=ctrl[i-1]||ctrl[i], p1=ctrl[i], p2=ctrl[i+1], p3=ctrl[i+2]||p2;
+      for (var j=0;j<steps;j++) points.push(catmull(p0,p1,p2,p3,j/steps));
+    }
+    var lastCtrl = ctrl[ctrl.length-1];
+    points.push({lat:lastCtrl.lat,lon:lastCtrl.lon});
+    var cum=[0];
+    for (var k=1;k<points.length;k++) cum.push(cum[k-1]+haversineKm(points[k-1].lat,points[k-1].lon,points[k].lat,points[k].lon));
+    var stops = ctrl.map(function(s,i){
+      return { n:s.n,lat:s.lat,lon:s.lon,a:s.a,d:s.d,baseA:s.a,baseD:s.d,rk:cum[i*steps] };
+    });
+    var dir = (ctrl[ctrl.length-1].lon >= ctrl[0].lon) ? 'E' : 'W';
+    var minLat=90,maxLat=-90,minLon=180,maxLon=-180;
+    ctrl.forEach(function(s){
+      if (s.lat<minLat) minLat=s.lat; if (s.lat>maxLat) maxLat=s.lat;
+      if (s.lon<minLon) minLon=s.lon; if (s.lon>maxLon) maxLon=s.lon;
+    });
+    return { code:tr.code, from:tr.from, to:tr.to, dir:dir, type:tr.type, model:tr.model, stops:stops, bbox:{minLat:minLat,maxLat:maxLat,minLon:minLon,maxLon:maxLon}, route:{points:points,cum:cum,total:cum[cum.length-1]} };
+  }
+
+  function pointAtKm(route, km){
+    if (!route || route.points.length === 0) return {lat:0,lon:0};
+    if (km <= 0) return {lat:route.points[0].lat,lon:route.points[0].lon};
+    if (km >= route.total){ var l=route.points[route.points.length-1]; return {lat:l.lat,lon:l.lon}; }
+    var lo=0, hi=route.cum.length-1;
+    while (lo+1<hi){ var mid=(lo+hi)>>1; if (route.cum[mid] <= km) lo=mid; else hi=mid; }
+    var a=route.points[lo], b=route.points[lo+1];
+    var seg=route.cum[lo+1]-route.cum[lo], t=seg>0?(km-route.cum[lo])/seg:0;
+    return {lat:a.lat+(b.lat-a.lat)*t,lon:a.lon+(b.lon-a.lon)*t};
+  }
+
+  var TRAINS = DATA.trains.map(buildTrainRoute);
+
+  function stateAt(train, t){
+    var s=train.stops;
+    if (!s || s.length<2) return null;
+    if (t < s[0].d || t > s[s.length-1].a) return null;
+    for (var i=0;i<s.length-1;i++){
+      var a=s[i], b=s[i+1];
+      if (t>=a.d && t<=b.a){
+        var dur=b.a-a.d, f=dur>0?(t-a.d)/dur:1;
+        if (f<0) f=0; if (f>1) f=1;
+        var rk=a.rk+(b.rk-a.rk)*f, pt=pointAtKm(train.route,rk);
+        return {status:'运行中',lat:pt.lat,lon:pt.lon,speed:dur>0?Math.abs(b.rk-a.rk)/(dur/60):0,seg:a,next:b,f:f,rk:rk};
+      }
+      if (t>=a.a && t<a.d){
+        var pd=pointAtKm(train.route,a.rk);
+        return {status:'停站',lat:pd.lat,lon:pd.lon,speed:0,seg:a,next:b,f:0,rk:a.rk};
+      }
+    }
+    var pl=pointAtKm(train.route,s[s.length-1].rk);
+    return {status:'到达',lat:pl.lat,lon:pl.lon,speed:0,seg:s[s.length-1],next:null,f:1,rk:s[s.length-1].rk};
+  }
+
+  // China map rings
+  var GEO_RINGS = [];
+  if (GEO && GEO.features) {
+    GEO.features.forEach(function(f){
+      var g=f.geometry; if (!g || !g.coordinates) return;
+      var polys = (g.type === 'Polygon') ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+      polys.forEach(function(poly){
+        poly.forEach(function(ring){
+          var out=[];
+          for (var i=0;i<ring.length;i+=2){
+            if (ring[i] && ring[i].length>=2) out.push({lon:ring[i][0],lat:ring[i][1]});
+          }
+          if (out.length>2) GEO_RINGS.push(out);
+        });
+      });
+    });
+  }
+
+  function computeProjection(){
+    var portrait = H > W * 1.15;
+    var padL = portrait ? 18 : (W>900?250:20);
+    var padR = portrait ? 18 : (W>900?320:20);
+    var padT = portrait ? 110 : (W>900?110:130);
+    var padB = portrait ? 160 : (W>900?150:140);
+    var lonMin=73, lonMax=135, latMin=17.5, latMax=54;
+    var cos=Math.cos(35*Math.PI/180);
+    var spanX=(lonMax-lonMin)*cos, spanY=latMax-latMin;
+    var availW=Math.max(20,W-padL-padR), availH=Math.max(20,H-padT-padB);
+    var scale=Math.min(availW/spanX, availH/spanY);
+    var offX=padL+(availW-spanX*scale)/2, offY=padT+(availH-spanY*scale)/2;
+    base={lonMin:lonMin,lonMax:lonMax,latMin:latMin,latMax:latMax,cos:cos,scale:scale,offX:offX,offY:offY};
+    bounds=base;
+  }
+
+  function proj(lat, lon){
+    if (!base) return {x:0,y:0};
+    if (camera.mode==='follow' || camera.mode==='free'){
+      var s=base.scale*camera.zoom;
+      return {x:W/2+(lon-camera.lon)*base.cos*s, y:H/2-(lat-camera.lat)*s};
+    }
+    return {x:base.offX+(lon-base.lonMin)*base.cos*base.scale, y:base.offY+(base.latMax-lat)*base.scale};
+  }
+
+  function screenToGeo(x,y){
+    if (!base) return {lat:0,lon:0};
+    if (camera.mode==='fit'){
+      return {lat:base.latMax-(y-base.offY)/base.scale, lon:base.lonMin+(x-base.offX)/(base.cos*base.scale)};
+    }
+    var s=base.scale*camera.zoom;
+    return {lat:camera.lat-(y-H/2)/s, lon:camera.lon+(x-W/2)/(base.cos*s)};
+  }
+
+  function setFit(){ camera.mode='fit'; camera.ready=false; netDirty=true; trailValid=false; var fb=document.getElementById('followBtn'); if(fb) fb.textContent='跟随'; }
+  function zoomAt(x,y,factor){
+    if (!base) return;
+    var z0=(camera.mode==='fit')?1:camera.zoom;
+    var z1=Math.max(0.7,Math.min(45,z0*factor));
+    var g=screenToGeo(x,y);
+    camera.mode='free'; camera.zoom=z1;
+    var s=base.scale*z1;
+    camera.lon=g.lon-(x-W/2)/(base.cos*s);
+    camera.lat=g.lat+(y-H/2)/s;
+    camera.ready=false; netDirty=true; trailValid=false;
+    var fb=document.getElementById('followBtn'); if(fb) fb.textContent='跟随';
+  }
+  function findTrain(code){ for(var i=0;i<TRAINS.length;i++) if(TRAINS[i].code===code) return TRAINS[i]; return null; }
+  function setFollow(on){
+    var fb=document.getElementById('followBtn');
+    if (on){
+      if (!selected) return;
+      var tr=findTrain(selected); if(!tr) return;
+      var st=stateAt(tr,simTime);
+      camera.mode='follow'; camera.zoom=6; camera.ready=false; netDirty=true;
+      if (st){ camera.lat=st.lat; camera.lon=st.lon; camera.ready=true; }
+      if (fb) fb.textContent='取消跟随';
+    } else setFit();
+  }
+  function updateCamera(){
+    if (camera.mode!=='follow' || !selected) return;
+    var tr=findTrain(selected); if(!tr) return;
+    var st=stateAt(tr,simTime); if(!st) return;
+    if (!camera.ready){ camera.lat=st.lat; camera.lon=st.lon; camera.ready=true; netDirty=true; }
+    else { camera.lat+=(st.lat-camera.lat)*0.14; camera.lon+=(st.lon-camera.lon)*0.14; netDirty=true; }
+  }
+
+  function startCinema(){
+    cinema=true;
+    document.body.classList.add('cinema');
+    if (!/[?&]noclean=1/.test(location.search)) { clean=true; document.body.classList.add('clean'); }
+    simTime=360; speed=60; playing=true; playBtn.textContent='暂停';
+    selected=null; panel.classList.remove('show');
+    cinemaStart=performance.now();
+    camera.mode='free'; camera.lat=31.8; camera.lon=119.95; camera.zoom=5; camera.ready=true;
+    netDirty=true; lastHud=-10000; trailValid=false; trailDrawn=0;
+  }
+  function stopCinema(){
+    cinema=false; clean=false;
+    document.body.classList.remove('clean');
+    document.body.classList.remove('cinema');
+    var el=document.getElementById('cinemaText'); if(el) el.style.opacity=0;
+    playing=true; playBtn.textContent='暂停'; setFit();
+    updateHud(performance.now());
+  }
+  function updateCinemaCamera(){
+    if (!cinema || /[?&]nocam=1/.test(location.search)) return;
+    var e=(performance.now()-cinemaStart)/1000;
+    if (e<7){
+      var p=e/7; p=p*p*(3-2*p);
+      camera.mode='free';
+      camera.zoom=5+(1-5)*p;
+      camera.lat=31.8+(35.5-31.8)*p;
+      camera.lon=119.95+(104.2-119.95)*p;
+      camera.ready=true; netDirty=true;
+    } else if (camera.mode!=='fit'){ setFit(); }
+  }
+  function drawPersistentTrails(t){
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    ctx.lineCap='round';
+    for (var i=0;i<TRAINS.length;i++){
+      var tr=TRAINS[i], s=tr.stops;
+      if (!s.length || t<=s[0].d) continue;
+      var col=typeRgba(tr);
+      ctx.strokeStyle='rgba('+col+',.085)';
+      ctx.lineWidth=1.05;
+      ctx.beginPath();
+      var pen=false;
+      for (var j=0;j<s.length-1;j++){
+        var a=s[j], b=s[j+1];
+        if (t<=a.d) break;
+        var endT=Math.min(t,b.a);
+        if (endT<=a.d) continue;
+        var f=(endT-a.d)/(b.a-a.d);
+        if (f<=0) continue;
+        var k0=a.rk, k1=a.rk+(b.rk-a.rk)*f;
+        var n=Math.max(2,Math.ceil(Math.abs(k1-k0)/6));
+        for (var q=0;q<=n;q++){
+          var pt=pointAtKm(tr.route,k0+(k1-k0)*q/n);
+          var pp=proj(pt.lat,pt.lon);
+          if (!pen){ctx.moveTo(pp.x,pp.y);pen=true;} else ctx.lineTo(pp.x,pp.y);
+        }
+      }
+      if (pen) ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function paintTrails(t0,t1){
+    if (t1<=t0) return;
+    trailCtx.setTransform(DPR,0,0,DPR,0,0);
+    trailCtx.globalCompositeOperation='lighter';
+    trailCtx.lineCap='round';
+    for (var i=0;i<TRAINS.length;i++){
+      var tr=TRAINS[i], s=tr.stops;
+      var col=typeRgba(tr);
+      trailCtx.strokeStyle='rgba('+col+',.09)';
+      trailCtx.lineWidth=1.05;
+      trailCtx.beginPath();
+      var pen=false;
+      for (var j=0;j<s.length-1;j++){
+        var a=s[j], b=s[j+1];
+        if (b.a<=t0 || a.d>=t1) continue;
+        var fromT=Math.max(t0,a.d), toT=Math.min(t1,b.a);
+        if (toT<=fromT) continue;
+        var f0=(fromT-a.d)/(b.a-a.d), f1=(toT-a.d)/(b.a-a.d);
+        var k0=a.rk+(b.rk-a.rk)*f0, k1=a.rk+(b.rk-a.rk)*f1;
+        var n=Math.max(2,Math.ceil(Math.abs(k1-k0)/6));
+        for (var q=0;q<=n;q++){
+          var pt=pointAtKm(tr.route,k0+(k1-k0)*q/n);
+          var pp=proj(pt.lat,pt.lon);
+          if (!pen){trailCtx.moveTo(pp.x,pp.y);pen=true;} else trailCtx.lineTo(pp.x,pp.y);
+        }
+      }
+      if (pen) trailCtx.stroke();
+    }
+    trailCtx.globalCompositeOperation='source-over';
+  }
+  function drawCinemaTrails(){
+    if (!cinema || camera.mode!=='fit' || /[?&]notrails=1/.test(location.search)) return;
+    if (!trailValid){
+      trailCtx.setTransform(1,0,0,1,0,0);
+      trailCtx.clearRect(0,0,trailCanvas.width,trailCanvas.height);
+      paintTrails(0,simTime);
+      trailDrawn=simTime; trailValid=true;
+    } else if (simTime>trailDrawn){
+      paintTrails(trailDrawn,simTime);
+      trailDrawn=simTime;
+    } else if (simTime<trailDrawn-0.01){
+      trailCtx.setTransform(1,0,0,1,0,0);
+      trailCtx.clearRect(0,0,trailCanvas.width,trailCanvas.height);
+      paintTrails(0,simTime);
+      trailDrawn=simTime;
+    }
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalCompositeOperation='lighter';
+    ctx.drawImage(trailCanvas,0,0);
+    ctx.restore();
+  }
+  function cinemaCaption(){
+    var t=simTime, text='', start=0, end=0;
+    if (t<200){ text='每天，有这么多列车穿过中国'; start=-40; end=200; }
+    else if (t<620){ text='从南到北，从东到西'; start=200; end=620; }
+    else if (t<1180){ text='每一趟，都在去某个人的城市'; start=620; end=1180; }
+    else { text='你会坐哪班车来看我？'; start=1180; end=1500; }
+    var fade=40;
+    var alpha=Math.min(1,(t-start)/fade,(end-t)/fade);
+    if (alpha<=0) return;
+    ctx.save();
+    ctx.textAlign='center';
+    var fs=Math.min(44,Math.max(26,W*0.028));
+    ctx.font='600 '+fs+'px "Microsoft YaHei","Segoe UI",sans-serif';
+    var tw=ctx.measureText(text).width;
+    ctx.fillStyle='rgba(0,0,0,'+(0.34*alpha)+')';
+    ctx.fillRect(W/2-tw/2-16,H-92-fs-8,tw+32,fs+16);
+    ctx.fillStyle='rgba(240,248,255,'+(0.94*alpha)+')';
+    ctx.fillText(text,W/2,H-92);
+    ctx.restore();
+  }
+  function updateCinemaCaption(){
+    if (!cinema) return;
+    var el=document.getElementById('cinemaText'); if(!el) return;
+    var t=simTime, text='', start=0, end=0;
+    if (t<480){ text='每天，有这么多列车穿过中国'; start=320; end=480; }
+    else if (t<800){ text='从南到北，从东到西'; start=480; end=800; }
+    else if (t<1180){ text='每一趟，都在去某个人的城市'; start=800; end=1180; }
+    else { text='你会坐哪班车来看我？'; start=1180; end=1500; }
+    var alpha=Math.min(1,(t-start)/40,(end-t)/40);
+    if (alpha<0) alpha=0;
+    if (el._t !== text){ el.textContent=text; el._t=text; }
+    el.style.opacity=alpha.toFixed(3);
+  }
+
+  function resize(){
+    DPR=Math.min(2,window.devicePixelRatio||1);
+    W=window.innerWidth; H=window.innerHeight;
+    canvas.width=Math.floor(W*DPR); canvas.height=Math.floor(H*DPR);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+    netCanvas.width=canvas.width; netCanvas.height=canvas.height;
+    trailCanvas.width=canvas.width; trailCanvas.height=canvas.height;
+    trailValid=false; trailDrawn=0;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    computeProjection();
+    netDirty=true;
+  }
+
+  function typeColor(tr){
+    var t = (typeof tr === 'string') ? tr : (tr && tr.type);
+    if (t === '复兴号') return '#ffd166';
+    if (t === '和谐号') return '#73d2ff';
+    if (t === '绿皮') return '#7ee787';
+    return '#9fb6cd';
+  }
+  function typeRgba(tr){
+    var t = (typeof tr === 'string') ? tr : (tr && tr.type);
+    if (t === '复兴号') return '255,209,102';
+    if (t === '和谐号') return '115,210,255';
+    if (t === '绿皮') return '126,231,135';
+    return '159,182,205';
+  }
+  function rrPathC(c,x,y,w,h,r){
+    c.beginPath();
+    if (c.roundRect){ c.roundRect(x,y,w,h,r); return; }
+    c.moveTo(x+r,y);
+    c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+    c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+  }
+  function drawTrainShape(c,x,y,angle,type,scale,sel,hovered){
+    var color=typeColor(type);
+    c.save();
+    c.translate(x,y); c.rotate(angle); c.scale(scale,scale);
+    c.shadowColor=color; c.shadowBlur=sel?18:10;
+    c.fillStyle=color;
+
+    c.beginPath();
+    c.moveTo(0,-12);
+    c.bezierCurveTo(2.8,-10,3.5,-6,3.5,-3);
+    c.lineTo(3.5,0); c.lineTo(-3.5,0); c.lineTo(-3.5,-3);
+    c.bezierCurveTo(-3.5,-6,-2.8,-10,0,-12);
+    c.closePath(); c.fill();
+
+    rrPathC(c,-3.2,1.5,6.4,5.2,1.6); c.fill();
+    rrPathC(c,-3.2,7.8,6.4,5.2,1.6); c.fill();
+
+    c.shadowBlur=0;
+    c.fillStyle='rgba(4,10,18,.62)';
+    rrPathC(c,-1.8,-6.6,3.6,2.2,.8); c.fill();
+    rrPathC(c,-2.2,3.0,1.6,1.4,.4); c.fill(); rrPathC(c,.6,3.0,1.6,1.4,.4); c.fill();
+    rrPathC(c,-2.2,9.3,1.6,1.4,.4); c.fill(); rrPathC(c,.6,9.3,1.6,1.4,.4); c.fill();
+
+    c.fillStyle='rgba(255,255,255,.35)'; c.fillRect(-1.2,6.7,2.4,.8);
+    c.fillStyle='rgba(255,255,255,.9)';
+    c.beginPath(); c.arc(0,-9.2,.7,0,Math.PI*2); c.fill();
+
+    if (sel||hovered){
+      c.shadowBlur=0; c.strokeStyle='rgba(255,255,255,.85)'; c.lineWidth=1.1;
+      c.beginPath(); c.arc(0,0,14,0,Math.PI*2); c.stroke();
+    }
+    c.restore();
+  }
+  function drawTrain(x,y,angle,type,sel,hovered){
+    var sc = camera.mode==='fit' ? 0.68 : 1.0;
+    drawTrainShape(ctx,x,y,angle,type,sc,sel,hovered);
+  }
+
+  function bearingDeg(lat1,lon1,lat2,lon2){
+    var p1=lat1*Math.PI/180, p2=lat2*Math.PI/180, dl=(lon2-lon1)*Math.PI/180;
+    var y=Math.sin(dl)*Math.cos(p2);
+    var x=Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl);
+    return (Math.atan2(y,x)*180/Math.PI+360)%360;
+  }
+  function drawPanelIcon(tr, st){
+    var cv=document.getElementById('panelIcon'); if(!cv) return;
+    var c=cv.getContext('2d'); var S=128, cx=64, cy=64;
+    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,S,S);
+
+    c.strokeStyle='rgba(150,200,240,.22)'; c.lineWidth=1.2;
+    c.beginPath(); c.arc(cx,cy,54,0,Math.PI*2); c.stroke();
+    for (var i=0;i<8;i++){
+      var a=i*Math.PI/4, r1=(i%2)?49:46, r2=54;
+      c.beginPath();
+      c.moveTo(cx+Math.sin(a)*r1, cy-Math.cos(a)*r1);
+      c.lineTo(cx+Math.sin(a)*r2, cy-Math.cos(a)*r2);
+      c.strokeStyle=(i%2)?'rgba(150,200,240,.12)':'rgba(150,200,240,.30)';
+      c.lineWidth=1; c.stroke();
+    }
+    c.fillStyle='rgba(190,220,245,.7)';
+    c.font='10px "Segoe UI","Microsoft YaHei",sans-serif'; c.textAlign='center';
+    c.fillText('N',cx,14);
+
+    var brg=0;
+    if (st && st.rk!=null && tr.route.total>0){
+      var k1=Math.max(0,st.rk-1), k2=Math.min(tr.route.total,st.rk+1);
+      var p1=pointAtKm(tr.route,k1), p2=pointAtKm(tr.route,k2);
+      if (k2-k1>0.01) brg=bearingDeg(p1.lat,p1.lon,p2.lat,p2.lon);
+    }
+    if (!brg && tr.stops.length>1){
+      var a1=tr.stops[0], a2=tr.stops[1];
+      brg=bearingDeg(a1.lat,a1.lon,a2.lat,a2.lon);
+    }
+
+    drawTrainShape(c,cx,cy,brg*Math.PI/180,tr.type,2.0,false,false);
+    c.fillStyle='rgba(200,225,250,.72)';
+    c.font='10px "Segoe UI","Microsoft YaHei",sans-serif'; c.textAlign='center';
+    c.fillText(Math.round(brg)+'°',cx,121);
+  }
+
+  var PHOTO = { '复兴号':'assets/fuxing.jpg', '和谐号':'assets/hexie.jpg', '绿皮':'assets/lvpi.jpg' };
+  function getBearing(tr, st){
+    var brg=0;
+    if (st && st.rk!=null && tr.route.total>0){
+      var k1=Math.max(0,st.rk-1), k2=Math.min(tr.route.total,st.rk+1);
+      var p1=pointAtKm(tr.route,k1), p2=pointAtKm(tr.route,k2);
+      if (k2-k1>0.01) brg=bearingDeg(p1.lat,p1.lon,p2.lat,p2.lon);
+    }
+    if (!brg && tr.stops.length>1){
+      var a1=tr.stops[0], a2=tr.stops[1];
+      brg=bearingDeg(a1.lat,a1.lon,a2.lat,a2.lon);
+    }
+    return brg;
+  }
+  function drawPanelArrow(tr, st){
+    var cv=document.getElementById('panelArrow'); if(!cv) return;
+    var c=cv.getContext('2d');
+    c.setTransform(1,0,0,1,0,0); c.clearRect(0,0,208,128);
+    var brg=getBearing(tr,st);
+
+    c.strokeStyle='rgba(255,255,255,.20)'; c.lineWidth=2;
+    c.beginPath(); c.arc(104,64,46,0,Math.PI*2); c.stroke();
+
+    c.save(); c.translate(104,64); c.rotate(brg*Math.PI/180);
+    c.beginPath();
+    c.moveTo(0,-42); c.lineTo(9,-16); c.lineTo(0,-23); c.lineTo(-9,-16);
+    c.closePath();
+    c.fillStyle='rgba(255,255,255,.95)';
+    c.shadowColor='rgba(0,0,0,.85)'; c.shadowBlur=7;
+    c.fill();
+    c.restore();
+
+    c.fillStyle='rgba(255,255,255,.88)';
+    c.font='700 18px "Segoe UI",sans-serif'; c.textAlign='center';
+    c.fillText('N',104,18);
+  }
+
+  function drawBase(){
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    ctx.clearRect(0,0,W,H);
+    var g=ctx.createRadialGradient(W*.5,H*.35,40,W*.5,H*.5,Math.max(W,H)*.85);
+    g.addColorStop(0,'#08111d'); g.addColorStop(.6,'#040912'); g.addColorStop(1,'#02040a');
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+
+    // graticule
+    ctx.save(); ctx.strokeStyle='rgba(80,130,180,.06)'; ctx.lineWidth=1;
+    for (var lat=20;lat<=50;lat+=5){ var yy=proj(lat,73).y; ctx.beginPath(); ctx.moveTo(0,yy); ctx.lineTo(W,yy); ctx.stroke(); }
+    for (var lon=75;lon<=135;lon+=5){ var xx=proj(20,lon).x; ctx.beginPath(); ctx.moveTo(xx,0); ctx.lineTo(xx,H); ctx.stroke(); }
+    ctx.restore();
+
+    // China
+    if (GEO_RINGS.length){
+      ctx.beginPath();
+      for (var r=0;r<GEO_RINGS.length;r++){
+        var ring=GEO_RINGS[r]; if (ring.length<3) continue;
+        var p0=proj(ring[0].lat,ring[0].lon); ctx.moveTo(p0.x,p0.y);
+        for (var q=1;q<ring.length;q++){ var pq=proj(ring[q].lat,ring[q].lon); ctx.lineTo(pq.x,pq.y); }
+        ctx.closePath();
+      }
+      ctx.fillStyle='rgba(12,28,46,.88)'; ctx.fill();
+      ctx.strokeStyle='rgba(55,140,220,.10)'; ctx.lineWidth=6; ctx.stroke();
+      ctx.strokeStyle='rgba(90,160,220,.30)'; ctx.lineWidth=.8; ctx.stroke();
+    }
+
+    // network (only visible routes when zoomed; skip during cinema pull-back)
+    if (!cinema || camera.mode==='fit') {
+    var view=null;
+    if (camera.mode!=='fit'){
+      var g1=screenToGeo(0,0), g2=screenToGeo(W,H);
+      view={minLat:Math.min(g1.lat,g2.lat)-2,maxLat:Math.max(g1.lat,g2.lat)+2,minLon:Math.min(g1.lon,g2.lon)-2,maxLon:Math.max(g1.lon,g2.lon)+2};
+    }
+    ctx.beginPath();
+    for (var ti=0;ti<TRAINS.length;ti++){
+      var tr=TRAINS[ti];
+      if (view && (tr.bbox.maxLat<view.minLat || tr.bbox.minLat>view.maxLat || tr.bbox.maxLon<view.minLon || tr.bbox.minLon>view.maxLon)) continue;
+      var pts=tr.route.points;
+      var p=proj(pts[0].lat,pts[0].lon); ctx.moveTo(p.x,p.y);
+      for (var k=1;k<pts.length;k++){ var pp=proj(pts[k].lat,pts[k].lon); ctx.lineTo(pp.x,pp.y); }
+    }
+    ctx.strokeStyle=cinema?'rgba(80,150,210,.045)':'rgba(80,150,210,.11)'; ctx.lineWidth=.8; ctx.lineJoin='round'; ctx.stroke();
+    }
+
+    // hub labels
+    var hubs=['北京南','上海虹桥','广州南','深圳北','成都东','重庆北','武汉','西安北','郑州东','杭州东','南京南','长沙南','哈尔滨西','沈阳北','兰州西','昆明南'];
+    var allHubs=['北京南','上海虹桥','广州南','深圳北','成都东','重庆北','武汉','西安北','郑州东','杭州东','南京南','长沙南','哈尔滨西','沈阳北','兰州西','昆明南','青岛北','厦门北','南宁东','贵阳北','福州','南昌西','合肥南','天津','济南西','徐州东'];
+    var showAll = camera.mode==='follow' || (camera.mode==='free' && camera.zoom>2.2);
+    (showAll?allHubs:hubs).forEach(function(n){
+      var s=stationByName[n]; if(!s) return;
+      var p=proj(s.lat,s.lon);
+      if (p.x<-80||p.x>W+80||p.y<-80||p.y>H+80) return;
+      ctx.beginPath(); ctx.arc(p.x,p.y,2.4,0,Math.PI*2); ctx.fillStyle='rgba(180,225,255,.8)'; ctx.fill();
+      ctx.font='11px "Segoe UI","Microsoft YaHei",sans-serif';
+      var tw=ctx.measureText(n).width, lx=p.x+6, ly=p.y+4;
+      if (lx+tw>W-16) lx=p.x-tw-6;
+      ctx.fillStyle='rgba(3,7,13,.62)'; ctx.fillRect(lx-3,ly-11,tw+6,15);
+      ctx.fillStyle='rgba(190,220,245,.82)'; ctx.fillText(n,lx,ly);
+    });
+  }
+
+  function draw(){
+    updateCamera();
+    if (netDirty){
+      drawBase();
+      netCtx.setTransform(1,0,0,1,0,0);
+      netCtx.clearRect(0,0,netCanvas.width,netCanvas.height);
+      netCtx.drawImage(canvas,0,0);
+      netDirty=false;
+    } else {
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(netCanvas,0,0);
+      ctx.setTransform(DPR,0,0,DPR,0,0);
+    }
+
+    if (cinema) drawCinemaTrails();
+
+    // trails + trains
+    frames=[];
+    for (var t2=0;t2<TRAINS.length;t2++){
+      var ttr=TRAINS[t2], st=stateAt(ttr,simTime);
+      if (!st) continue;
+      var col=typeColor(ttr);
+      var rgba=typeRgba(ttr);
+      if (!cinema){
+        var span=(ttr.code===selected)?60:24, steps=6, prev=null;
+        for (var kk=steps;kk>=0;kk--){
+          var ss=stateAt(ttr,simTime-(span*kk/steps));
+          if (!ss){prev=null;continue;}
+          var pp=proj(ss.lat,ss.lon);
+          if (prev && (Math.abs(pp.x-prev.x)+Math.abs(pp.y-prev.y)<300)){
+            var alpha=.02+(1-kk/steps)*(ttr.code===selected?.30:.09);
+            ctx.beginPath(); ctx.moveTo(prev.x,prev.y); ctx.lineTo(pp.x,pp.y);
+            ctx.strokeStyle='rgba('+rgba+','+alpha.toFixed(3)+')';
+            ctx.lineWidth=ttr.code===selected?2:1; ctx.lineCap='round'; ctx.stroke();
+          }
+          prev=pp;
+        }
+      }
+      var p=proj(st.lat,st.lon);
+      if (p.x<-40||p.x>W+40||p.y<-40||p.y>H+40) continue;
+      var ahead=pointAtKm(ttr.route,st.rk+0.8);
+      var q=proj(ahead.lat,ahead.lon);
+      var ang=Math.atan2(q.x-p.x,-(q.y-p.y));
+      frames.push({code:ttr.code,train:ttr,st:st,x:p.x,y:p.y,angle:ang});
+      drawTrain(p.x,p.y,ang,ttr.type,ttr.code===selected,ttr.code===hover);
+    }
+
+    // selected route
+    if (selected){
+      var str=findTrain(selected);
+      if (str){
+        var spts=str.route.points;
+        ctx.beginPath();
+        var sp=proj(spts[0].lat,spts[0].lon); ctx.moveTo(sp.x,sp.y);
+        for (var sk=1;sk<spts.length;sk++){ var sq=proj(spts[sk].lat,spts[sk].lon); ctx.lineTo(sq.x,sq.y); }
+        ctx.setLineDash([4,5]); ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.lineWidth=1.2; ctx.stroke(); ctx.setLineDash([]);
+      }
+      for (var m=0;m<frames.length;m++){
+        if (frames[m].code===selected){
+          var f=frames[m], pulse=12+Math.sin(performance.now()/260)*2.5;
+          ctx.beginPath(); ctx.arc(f.x,f.y,pulse,0,Math.PI*2);
+          ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=1.2; ctx.stroke(); break;
+        }
+      }
+    }
+
+    if (clean){
+      ctx.save(); ctx.textAlign='right';
+      ctx.font='700 30px "Segoe UI","Microsoft YaHei",sans-serif'; ctx.fillStyle='rgba(235,248,255,.92)';
+      ctx.fillText(fmt(simTime),W-36,58);
+      ctx.font='11px "Segoe UI","Microsoft YaHei",sans-serif'; ctx.fillStyle='rgba(140,175,205,.75)';
+      ctx.fillText('中国铁路 · 示意',W-36,78); ctx.restore();
+    }
+
+  }
+
+  function updatePanel(){
+    if (!selected){ panel.classList.remove('show'); return; }
+    var tr=findTrain(selected); if(!tr){ panel.classList.remove('show'); return; }
+    var first=tr.stops[0], last=tr.stops[tr.stops.length-1];
+    var st=stateAt(tr,simTime);
+    var html='<div class="p-head"><div class="p-photo"><img id="panelPhoto" alt=""><canvas id="panelArrow" width="208" height="128"></canvas></div><div class="p-head-main"><div class="p-code">'+tr.code+'</div><div class="p-route">'+tr.from+' → '+tr.to+'</div></div></div>';
+    var typeText=(tr.type||'未知')+(tr.model?' · '+tr.model:'');
+    html+='<div class="p-row"><span>车型</span><b style="color:'+typeColor(tr)+'">'+typeText+'</b></div>';
+    if (!st){
+      html+='<div class="p-status" style="color:#8aa0b8">'+(simTime<first.d?'未发车':'已到达')+'</div>';
+      html+='<div class="p-row"><span>图定</span><b>'+fmt(first.d)+' - '+fmt(last.a)+'</b></div>';
+    } else {
+      html+='<div class="p-status">'+st.status+(st.status==='运行中'?' · '+Math.round(st.speed)+' km/h':'')+'</div>';
+      if (st.next){
+        html+='<div class="p-row"><span>下一站</span><b>'+st.next.n+'</b></div>';
+        html+='<div class="p-row"><span>预计到达</span><b>'+fmt(st.next.a)+'</b></div>';
+        html+='<div class="p-row"><span>当前区间</span><b>'+st.seg.n+' → '+st.next.n+'</b></div>';
+      } else {
+        html+='<div class="p-row"><span>当前位置</span><b>'+st.seg.n+'</b></div>';
+      }
+      html+='<div class="p-row"><span>已走</span><b>'+Math.round(st.rk)+' / '+Math.round(tr.route.total)+' km</b></div>';
+      html+='<div class="p-row"><span>图定</span><b>'+fmt(first.d)+' - '+fmt(last.a)+'</b></div>';
+    }
+    panelBody.innerHTML=html; panel.classList.add('show');
+    var pimg=document.getElementById('panelPhoto');
+    if (pimg) { pimg.onerror = function(){ this.style.display='none'; }; pimg.src = PHOTO[tr.type] || PHOTO['复兴号']; }
+    drawPanelArrow(tr, st);
+  }
+
+  var lastHud=-10000;
+  function updateHud(ts){
+    if (ts-lastHud<220) return; lastHud=ts;
+    var active=[];
+    for (var i=0;i<TRAINS.length;i++){ var st=stateAt(TRAINS[i],simTime); if(st) active.push({tr:TRAINS[i],st:st}); }
+    active.sort(function(a,b){return a.tr.code.localeCompare(b.tr.code);});
+    fleetCount.textContent=active.length;
+    var html='';
+    for (var j=0;j<active.length;j++){
+      var it=active[j];
+      html+='<button class="fleet-item'+(it.tr.code===selected?' active':'')+'" data-code="'+it.tr.code+'"><b><span class="fdot" style="background:'+typeColor(it.tr)+'"></span>'+it.tr.code+'</b><span>'+it.tr.from+' → '+it.tr.to+'</span><em>'+Math.round(it.st.speed)+'</em></button>';
+    }
+    fleetList.innerHTML=html;
+    var label=fmt(simTime); timeLabel.textContent=label; clock.textContent=label;
+    if (document.activeElement!==slider) slider.value=simTime;
+    updatePanel();
+  }
+
+  function selectTrain(code,jump){
+    code=(code||'').trim().toUpperCase(); if(!code) return;
+    var tr=findTrain(code);
+    if (!tr){ search.value=''; search.placeholder='没找到'; setTimeout(function(){search.placeholder='车次 G1';},1200); return; }
+    selected=tr.code;
+    if (camera.mode==='follow') camera.ready=false;
+    if (jump && !stateAt(tr,simTime)) simTime=Math.max(0,tr.stops[0].d-5);
+    updatePanel(); lastHud=-10000; updateHud(performance.now());
+  }
+  function goNow(){
+    simTime=(new Date()).getHours()*60+(new Date()).getMinutes();
+    playing=true; playBtn.textContent='暂停';
+    var active=[];
+    for (var i=0;i<TRAINS.length;i++){ if(stateAt(TRAINS[i],simTime)) active.push(TRAINS[i]); }
+    selected=active.length?active[0].code:null;
+    if (camera.mode==='follow') camera.ready=false;
+    updatePanel(); lastHud=-10000; updateHud(performance.now());
+  }
+  function nearestFrame(x,y){
+    var best=null,bd=15*15;
+    for (var i=0;i<frames.length;i++){ var f=frames[i],dx=f.x-x,dy=f.y-y,d=dx*dx+dy*dy; if(d<bd){bd=d;best=f;} }
+    return best;
+  }
+
+  window.addEventListener('resize',function(){resize();});
+  window.addEventListener('keydown',function(e){
+    if(e.code==='Space'){e.preventDefault();playing=!playing;playBtn.textContent=playing?'暂停':'播放';}
+    if(e.key==='h'||e.key==='H'){clean=!clean;document.body.classList.toggle('clean',clean);}
+    if(e.key==='Escape' && cinema){stopCinema();}
+    if((e.key==='c'||e.key==='C') && !cinema){startCinema();}
+    if(e.key==='f'||e.key==='F'){setFollow(camera.mode!=='follow');}
+    if(e.key==='0'){setFit();}
+    if(e.key==='+'||e.key==='='){zoomAt(W/2,H/2,1.5);}
+    if(e.key==='-'){zoomAt(W/2,H/2,1/1.5);}
+    if(e.key==='ArrowLeft'){simTime=Math.max(0,simTime-10);}
+    if(e.key==='ArrowRight'){simTime=Math.min(MAXT,simTime+10);}
+  });
+  playBtn.addEventListener('click',function(){playing=!playing;playBtn.textContent=playing?'暂停':'播放';});
+  document.getElementById('nowBtn').addEventListener('click',goNow);
+  document.getElementById('followBtn').addEventListener('click',function(){setFollow(camera.mode!=='follow');});
+  document.getElementById('zoomIn').addEventListener('click',function(){zoomAt(W/2,H/2,1.5);});
+  document.getElementById('zoomOut').addEventListener('click',function(){zoomAt(W/2,H/2,1/1.5);});
+  document.getElementById('fitBtn').addEventListener('click',setFit);
+  slider.addEventListener('input',function(){simTime=parseFloat(slider.value);playing=false;playBtn.textContent='播放';});
+  var speedBtns=document.querySelectorAll('[data-speed]');
+  for(var s=0;s<speedBtns.length;s++){ speedBtns[s].addEventListener('click',function(){ speed=parseFloat(this.getAttribute('data-speed')); for(var t=0;t<speedBtns.length;t++) speedBtns[t].classList.remove('active'); this.classList.add('active'); playing=true; playBtn.textContent='暂停'; }); }
+  search.addEventListener('keydown',function(e){if(e.key==='Enter')selectTrain(search.value,true);});
+  document.getElementById('cinemaBtn').addEventListener('click',startCinema);
+  document.getElementById('demoBtn').addEventListener('click',function(){
+    simTime=0; speed=24; playing=true; playBtn.textContent='暂停';
+    for(var i=0;i<speedBtns.length;i++) speedBtns[i].classList.remove('active');
+    document.querySelector('[data-speed="24"]').classList.add('active');
+    selected=null;
+    for(var j=0;j<TRAINS.length;j++){ if(stateAt(TRAINS[j],simTime)){ selected=TRAINS[j].code; break; } }
+    updatePanel(); lastHud=-10000; updateHud(performance.now());
+  });
+  document.getElementById('hideBtn').addEventListener('click',function(){clean=!clean;document.body.classList.toggle('clean',clean);});
+  document.getElementById('closePanel').addEventListener('click',function(){selected=null;panel.classList.remove('show');});
+  fleetList.addEventListener('click',function(e){var b=e.target.closest('[data-code]');if(b)selectTrain(b.getAttribute('data-code'),true);});
+
+  canvas.addEventListener('wheel',function(e){e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*0.0015));},{passive:false});
+  canvas.addEventListener('dblclick',function(e){zoomAt(e.clientX,e.clientY,1.6);});
+  canvas.addEventListener('pointerdown',function(e){
+    if(e.button!==undefined&&e.button!==0)return;
+    drag.down=true;drag.moved=false;suppressClick=false;drag.startX=e.clientX;drag.startY=e.clientY;
+    if(camera.mode==='fit'){var g=screenToGeo(e.clientX,e.clientY),s0=base.scale;drag.zoom=1;drag.lon=g.lon-(e.clientX-W/2)/(base.cos*s0);drag.lat=g.lat+(e.clientY-H/2)/s0;}
+    else{drag.lat=camera.lat;drag.lon=camera.lon;drag.zoom=camera.zoom;}
+    try{canvas.setPointerCapture(e.pointerId);}catch(err){}
+    canvas.style.cursor='grabbing';tooltip.style.display='none';
+  });
+  canvas.addEventListener('pointermove',function(e){
+    if(!drag.down)return;
+    var dx=e.clientX-drag.startX,dy=e.clientY-drag.startY;
+    if(!drag.moved&&Math.abs(dx)+Math.abs(dy)>4)drag.moved=true;
+    if(!drag.moved)return;
+    camera.mode='free';camera.zoom=drag.zoom;
+    var s=base.scale*camera.zoom;
+    camera.lon=drag.lon-dx/(base.cos*s);camera.lat=drag.lat+dy/s;camera.ready=false;netDirty=true;trailValid=false;
+    var fb=document.getElementById('followBtn');if(fb)fb.textContent='跟随';
+    canvas.style.cursor='grabbing';
+  });
+  canvas.addEventListener('pointerup',function(e){if(!drag.down)return;drag.down=false;suppressClick=drag.moved;canvas.style.cursor='grab';try{canvas.releasePointerCapture(e.pointerId);}catch(err){}});
+  canvas.addEventListener('pointercancel',function(){drag.down=false;suppressClick=drag.moved;canvas.style.cursor='grab';});
+  canvas.addEventListener('mousemove',function(e){
+    if(drag.down)return;
+    var f=nearestFrame(e.clientX,e.clientY);hover=f?f.code:null;
+    if(f){tooltip.style.display='block';tooltip.style.left=(e.clientX+14)+'px';tooltip.style.top=(e.clientY+12)+'px';tooltip.textContent=f.code+' · '+Math.round(f.st.speed)+' km/h';canvas.style.cursor='pointer';}
+    else{tooltip.style.display='none';canvas.style.cursor='grab';}
+  });
+  canvas.addEventListener('mouseleave',function(){hover=null;tooltip.style.display='none';});
+  canvas.addEventListener('click',function(e){
+    if(suppressClick){suppressClick=false;return;}
+    var f=nearestFrame(e.clientX,e.clientY);
+    if(f){selected=f.code;if(camera.mode==='follow')camera.ready=false;updatePanel();lastHud=-10000;updateHud(performance.now());}
+    else{selected=null;panel.classList.remove('show');}
+  });
+
+  var lastTs=0;
+  function loop(ts){
+    var dt=lastTs?Math.min(.09,(ts-lastTs)/1000):0;lastTs=ts;
+    if (cinema) updateCinemaCamera();
+    if (playing){
+      simTime+=dt*speed;
+      if (cinema){ if (simTime>=1440){ simTime=1440; playing=false; playBtn.textContent='播放'; } }
+      else if (simTime>=MAXT) simTime=0;
+    }
+    draw();
+    if (cinema) updateCinemaCaption();
+    if (!cinema) updateHud(ts);
+    requestAnimationFrame(loop);
+  }
+
+  resize();
+  goNow();
+  if (/[?&]cinema=1/.test(location.search)) {
+    startCinema();
+    var tm = location.search.match(/[?&]t=([\d.]+)/);
+    if (tm) {
+      simTime = parseFloat(tm[1]);
+      playing = false; playBtn.textContent='播放';
+      cinemaStart = performance.now() - 10000;
+      camera.mode = 'fit'; netDirty = true; trailValid = false;
+    }
+  }
+  else {
+    var tp = location.search.match(/[?&]train=([A-Za-z0-9]+)/);
+    if (tp) selectTrain(tp[1], false);
+    if (/[?&]follow=1/.test(location.search)) { setFollow(true); }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
