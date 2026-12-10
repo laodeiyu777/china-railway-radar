@@ -4,7 +4,11 @@
 
 **这是一个演示项目，不是官方产品。**
 
-![screenshot](screenshot.png)
+![全国 374 趟 24 小时光绘](screenshot-full.png)
+
+*预览：完整本地版 374 趟车的 24 小时光绘；仓库自带 12 趟示例数据，运行脚本可生成全量。*
+
+![全国车次分布](screenshot-map.png)
 
 ## 直接看
 
