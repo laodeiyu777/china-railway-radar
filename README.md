@@ -10,6 +10,14 @@
 
 ![全国车次分布](screenshot-map.png)
 
+## 用豆包复现
+
+这个仓库同时是一个提示词模板：
+
+- [PROMPT.md](PROMPT.md) — 主提示词 + 分步提示词，按 4 步发给豆包就能从零做同款
+- [SPEC.md](SPEC.md) — 数据格式、视觉规范、验收清单
+- [data.mini.js](data.mini.js) — 3 趟车的小样本，可直接粘进提示词
+
 ## 直接看
 
 双击 `index.html`，会加载 `data.sample.js` 里的 12 趟示例车（复兴号 / 和谐号 / 绿皮各 4 趟），不需要联网。
